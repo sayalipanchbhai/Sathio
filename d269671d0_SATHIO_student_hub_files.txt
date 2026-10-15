@@ -1,0 +1,667 @@
+============================================================
+SATHIO — Student Hub Feature Files (database + code)
+Downloaded: 2026-10-15
+============================================================
+
+FILE 1 of 3: DATABASE SCHEMA — base44/entities/Companion.jsonc
+============================================================
+{
+  "name": "Companion",
+  "type": "object",
+  "properties": {
+    "full_name": {
+      "type": "string"
+    },
+    "photo_url": {
+      "type": "string"
+    },
+    "user_id": {
+      "type": "string"
+    },
+    "university": {
+      "type": "string"
+    },
+    "university_id_url": {
+      "type": "string"
+    },
+    "government_id_type": {
+      "type": "string",
+      "enum": [
+        "aadhaar",
+        "passport",
+        "drivers_license"
+      ]
+    },
+    "government_id_url": {
+      "type": "string"
+    },
+    "background_check_consent": {
+      "type": "boolean",
+      "default": false
+    },
+    "background_check_status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "approved",
+        "rejected"
+      ],
+      "default": "pending"
+    },
+    "city": {
+      "type": "string"
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "interests": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "languages": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "services_offered": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "motivation_text": {
+      "type": "string"
+    },
+    "video_intro_url": {
+      "type": "string"
+    },
+    "reference1_name": {
+      "type": "string"
+    },
+    "reference1_contact": {
+      "type": "string"
+    },
+    "reference2_name": {
+      "type": "string"
+    },
+    "reference2_contact": {
+      "type": "string"
+    },
+    "emergency_contact_name": {
+      "type": "string"
+    },
+    "emergency_contact_phone": {
+      "type": "string"
+    },
+    "code_of_conduct_agreed": {
+      "type": "boolean",
+      "default": false
+    },
+    "availability": {
+      "type": "object"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "active",
+        "suspended",
+        "rejected"
+      ],
+      "default": "pending"
+    },
+    "rating_average": {
+      "type": "number",
+      "default": 0
+    },
+    "total_sessions": {
+      "type": "number",
+      "default": 0
+    },
+    "total_hours": {
+      "type": "number",
+      "default": 0
+    },
+    "is_trusted": {
+      "type": "boolean",
+      "default": false
+    },
+    "bio": {
+      "type": "string"
+    },
+    "bank_account_holder": {
+      "type": "string"
+    },
+    "bank_account_number": {
+      "type": "string"
+    },
+    "bank_ifsc": {
+      "type": "string"
+    },
+    "bank_name": {
+      "type": "string"
+    },
+    "upi_id": {
+      "type": "string"
+    },
+    "paypal_email": {
+      "type": "string"
+    },
+    "stripe_connected": {
+      "type": "boolean",
+      "default": false
+    },
+    "payout_method": {
+      "type": "string",
+      "enum": [
+        "bank",
+        "upi",
+        "stripe",
+        "paypal"
+      ],
+      "default": "bank"
+    },
+    "bank_linked": {
+      "type": "boolean",
+      "default": false
+    },
+    "custom_hourly_rate": {
+      "type": "number"
+    }
+  },
+  "required": [
+    "full_name",
+    "city"
+  ]
+}
+
+FILE 2 of 3: PAGE CODE — src/pages/companion/StudentHistory.jsx
+============================================================
+import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
+import { base44 } from "@/api/base44Client";
+import {
+  Calendar, Star, Clock, DollarSign, Home, BookOpen, TrendingUp,
+  Wallet, Building2, Smartphone, CreditCard, CheckCircle, ChevronDown,
+  ChevronUp, MessageSquare, Award, Heart,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import SOSButton from "@/components/SOSButton";
+import QuoteStrip from "@/components/QuoteStrip";
+import BackButton from "@/components/BackButton";
+import { HOURLY_RATES, SERVICE_LABELS, EFFORT_LABELS, money, convert, currencySymbol, getStoredCurrency } from "@/lib/payRates";
+
+function Stars({ value = 0, size = "w-3.5 h-3.5" }) {
+  return (
+    <div className="flex items-center gap-0.5">
+      {[1, 2, 3, 4, 5].map(n => (
+        <Star key={n} className={`${size} ${n <= value ? "text-[#D4A847] fill-[#D4A847]" : "text-[#3D2B1F]/15"}`} />
+      ))}
+    </div>
+  );
+}
+
+export default function StudentHistory() {
+  const [companion, setCompanion] = useState(null);
+  const [sessions, setSessions] = useState([]);
+  const [elders, setElders] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [expanded, setExpanded] = useState(null);
+  const [payTab, setPayTab] = useState("bank");
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  const [bankForm, setBankForm] = useState({ bank_account_holder: "", bank_account_number: "", bank_ifsc: "", bank_name: "" });
+  const [upiForm, setUpiForm] = useState({ upi_id: "" });
+  const [paypalForm, setPaypalForm] = useState({ paypal_email: "" });
+
+  useEffect(() => { loadData(); }, []);
+
+  const loadData = async () => {
+    try {
+      const user = await base44.auth.me();
+      const comps = await base44.entities.Companion.filter({ user_id: user.id });
+      if (comps.length > 0) {
+        const comp = comps[0];
+        setCompanion(comp);
+        setBankForm({
+          bank_account_holder: comp.bank_account_holder || "",
+          bank_account_number: comp.bank_account_number || "",
+          bank_ifsc: comp.bank_ifsc || "",
+          bank_name: comp.bank_name || "",
+        });
+        setUpiForm({ upi_id: comp.upi_id || "" });
+        setPaypalForm({ paypal_email: comp.paypal_email || "" });
+        if (comp.payout_method === "upi") setPayTab("upi");
+        else if (comp.payout_method === "paypal") setPayTab("paypal");
+        else if (comp.payout_method === "stripe") setPayTab("stripe");
+
+        const sess = await base44.entities.Session.filter({ companion_id: comp.id, status: "completed" }, "-scheduled_date", 200);
+        setSessions(sess);
+        const elderIds = [...new Set(sess.map(s => s.elder_id).filter(Boolean))];
+        const elderMap = {};
+        for (const eid of elderIds) {
+          try { const e = await base44.entities.Elder.get(eid); elderMap[eid] = e; } catch (_) {}
+        }
+        setElders(elderMap);
+      }
+    } catch (e) {}
+    setLoading(false);
+  };
+
+  const handleSavePayout = async () => {
+    if (!companion) return;
+    setSaving(true);
+    const updates = payTab === "bank"
+      ? { ...bankForm, payout_method: "bank", bank_linked: true }
+      : payTab === "upi"
+      ? { ...upiForm, payout_method: "upi", bank_linked: true }
+      : payTab === "paypal"
+      ? { ...paypalForm, payout_method: "paypal", bank_linked: true }
+      : { payout_method: "stripe", stripe_connected: true, bank_linked: true };
+    await base44.entities.Companion.update(companion.id, updates);
+    setCompanion(c => ({ ...c, ...updates }));
+    setSaving(false);
+    setSaved(true);
+    setTimeout(() => setSaved(false), 3000);
+  };
+
+  if (loading) return (
+    <div className="min-h-screen bg-[#FDF6EE] flex items-center justify-center">
+      <div className="w-10 h-10 border-4 border-[#3B5EA6] border-t-transparent rounded-full animate-spin" />
+    </div>
+  );
+
+  const totalHours = sessions.reduce((acc, s) => acc + (s.duration_hours || 0), 0);
+  // Earnings: use session.price if set, otherwise compute from hourly rate × hours × 50%
+  const sessionEarning = (s) => {
+    if (s.price && s.price > 0) return s.price * 0.50;
+    const rate = HOURLY_RATES[s.service_type] || 15;
+    return rate * (s.duration_hours || 1) * 0.50;
+  };
+  const totalEarnings = sessions.reduce((acc, s) => acc + sessionEarning(s), 0);
+  const avgHourly = totalHours > 0 ? totalEarnings / totalHours : 0;
+
+  const ratedByFamily = sessions.filter(s => s.guardian_rating || s.elder_rating);
+  const avgFamilyRating = ratedByFamily.length > 0
+    ? (ratedByFamily.reduce((acc, s) => acc + (s.guardian_rating || s.elder_rating || 0), 0) / ratedByFamily.length).toFixed(1)
+    : null;
+
+  const firstName = companion?.full_name?.split(" ")[0] || "Student";
+  const sym = currencySymbol();
+
+  // Group by month
+  const byMonth = {};
+  sessions.forEach(s => {
+    const month = (s.scheduled_date || "").slice(0, 7);
+    if (!byMonth[month]) byMonth[month] = [];
+    byMonth[month].push(s);
+  });
+  const months = Object.keys(byMonth).sort().reverse();
+
+  const PAYOUT_OPTIONS = [
+    { id: "bank", label: "Bank", icon: Building2 },
+    { id: "upi", label: "UPI", icon: Smartphone },
+    { id: "paypal", label: "PayPal", icon: CreditCard },
+    { id: "stripe", label: "Stripe", icon: Wallet },
+  ];
+
+  return (
+    <div className="min-h-screen bg-[#FDF6EE] pb-24">
+      <BackButton to="/companion/dashboard" />
+
+      {/* Header */}
+      <div className="relative overflow-hidden text-white px-5 pt-14 pb-8" style={{ background: "linear-gradient(135deg,#3B5EA6 0%,#1A2340 100%)" }}>
+        <div className="absolute top-0 right-0 w-40 h-40 rounded-full bg-white/6 -translate-y-10 translate-x-10" />
+        <div className="flex items-center gap-2 mb-1">
+          <Award className="w-6 h-6 text-[#D4A847]" />
+          <h1 className="text-3xl font-bold" style={{ fontFamily: "'Playfair Display', serif" }}>{firstName}'s Student Hub</h1>
+        </div>
+        <p className="text-white/65 text-sm" style={{ fontFamily: "'Lora', serif" }}>Complete session history, earnings, ratings & payout options</p>
+      </div>
+
+      <QuoteStrip />
+
+      <div className="px-5 mt-5 space-y-5">
+
+        {/* Earnings Hero */}
+        <div className="bg-gradient-to-br from-[#7A9E7E] to-[#5C8268] rounded-3xl p-6 text-white relative overflow-hidden">
+          <div className="absolute top-0 right-0 w-32 h-32 rounded-full bg-white/8 -translate-y-8 translate-x-8" />
+          <div className="flex items-center gap-2 mb-2">
+            <DollarSign className="w-5 h-5" />
+            <p className="text-white/75 text-sm font-semibold uppercase tracking-wider">Total Earnings (50% share)</p>
+          </div>
+          <p className="text-5xl font-bold mb-1" style={{ fontFamily: "'Playfair Display', serif" }}>{money(totalEarnings)}</p>
+          <p className="text-white/70 text-sm" style={{ fontFamily: "'Lora', serif" }}>{sessions.length} completed {sessions.length === 1 ? "session" : "sessions"} · {totalHours.toFixed(1)} hours</p>
+        </div>
+
+        {/* Quick Stats */}
+        <div className="grid grid-cols-3 gap-3">
+          <div className="bg-white rounded-2xl p-4 text-center border border-[#C4783A]/12">
+            <p className="text-2xl font-bold text-[#C4783A]" style={{ fontFamily: "'Playfair Display', serif" }}>{money(avgHourly)}</p>
+            <p className="text-[10px] text-[#3D2B1F]/50 mt-1">Avg / Hour</p>
+          </div>
+          <div className="bg-white rounded-2xl p-4 text-center border border-[#C4783A]/12">
+            <p className="text-2xl font-bold text-[#7A9E7E]" style={{ fontFamily: "'Playfair Display', serif" }}>{totalHours.toFixed(1)}h</p>
+            <p className="text-[10px] text-[#3D2B1F]/50 mt-1">Total Hours</p>
+          </div>
+          <div className="bg-white rounded-2xl p-4 text-center border border-[#C4783A]/12">
+            <p className="text-2xl font-bold text-[#D4A847]" style={{ fontFamily: "'Playfair Display', serif" }}>{avgFamilyRating ? `${avgFamilyRating}★` : "—"}</p>
+            <p className="text-[10px] text-[#3D2B1F]/50 mt-1">Family Rating</p>
+          </div>
+        </div>
+
+        {/* ── HOURLY PAY RATE CARD ── */}
+        <div className="bg-white rounded-3xl border border-[#C4783A]/12 p-5">
+          <div className="flex items-center gap-2 mb-1">
+            <TrendingUp className="w-5 h-5 text-[#7A9E7E]" />
+            <h2 className="font-bold text-xl text-[#3D2B1F]" style={{ fontFamily: "'Playfair Display', serif" }}>Hourly Pay Rates</h2>
+          </div>
+          <p className="text-xs text-[#3D2B1F]/55 mb-4" style={{ fontFamily: "'Lora', serif" }}>Rates vary by service — some activities require more effort. You earn 50% of the session fee. Prices shown in {getStoredCurrency()}.</p>
+          <div className="space-y-2">
+            {Object.entries(HOURLY_RATES).sort((a, b) => b[1] - a[1]).map(([key, rate]) => {
+              const effort = EFFORT_LABELS[key];
+              const effortColor = effort === "Very High" ? "bg-red-50 text-red-500" : effort === "High" ? "bg-orange-50 text-orange-500" : effort === "Medium" ? "bg-[#D4A847]/12 text-[#D4A847]" : "bg-[#7A9E7E]/12 text-[#7A9E7E]";
+              return (
+                <div key={key} className="flex items-center gap-3 bg-[#FDF6EE] rounded-2xl p-3 border border-[#C4783A]/8">
+                  <span className="text-xl flex-shrink-0">{SERVICE_LABELS[key]?.split(" ")[0]}</span>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-semibold text-sm text-[#3D2B1F]">{SERVICE_LABELS[key]?.split(" ").slice(1).join(" ")}</p>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${effortColor}`}>{effort} effort</span>
+                  </div>
+                  <div className="text-right flex-shrink-0">
+                    <p className="font-bold text-[#3D2B1F]" style={{ fontFamily: "'Playfair Display', serif" }}>{money(rate)}<span className="text-xs text-[#3D2B1F]/40">/hr</span></p>
+                    <p className="text-[10px] text-[#7A9E7E] font-semibold">You earn {money(rate * 0.5)}/hr</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* ── SESSION HISTORY WITH BOTH-SIDED RATINGS ── */}
+        <div className="bg-white rounded-3xl border border-[#C4783A]/12 p-5">
+          <div className="flex items-center gap-2 mb-4">
+            <Calendar className="w-5 h-5 text-[#C4783A]" />
+            <h2 className="font-bold text-xl text-[#3D2B1F]" style={{ fontFamily: "'Playfair Display', serif" }}>Session History & Feedback</h2>
+          </div>
+          {sessions.length === 0 ? (
+            <div className="text-center py-6">
+              <Calendar className="w-12 h-12 text-[#3B5EA6]/30 mx-auto mb-3" />
+              <p className="text-[#3D2B1F]/50 text-sm" style={{ fontFamily: "'Lora', serif" }}>No completed sessions yet. Your journey starts with your first visit!</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {months.map(month => {
+                const monthDate = new Date(month + "-01");
+                const monthLabel = monthDate.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+                const monthEarnings = byMonth[month].reduce((acc, s) => acc + sessionEarning(s), 0);
+                return (
+                  <div key={month}>
+                    <div className="flex items-center justify-between mb-2 px-1">
+                      <p className="font-bold text-sm text-[#3D2B1F]/70" style={{ fontFamily: "'Playfair Display', serif" }}>{monthLabel}</p>
+                      <p className="font-bold text-sm text-[#7A9E7E]" style={{ fontFamily: "'Playfair Display', serif" }}>{money(monthEarnings)}</p>
+                    </div>
+                    {byMonth[month].map(s => {
+                      const elder = elders[s.elder_id];
+                      const earned = sessionEarning(s);
+                      const hours = s.duration_hours || 1;
+                      const hourlyForSession = earned / hours;
+                      const isOpen = expanded === s.id;
+                      const hasFamilyRating = s.guardian_rating || s.elder_rating;
+                      const hasCompanionRating = s.companion_rating;
+                      return (
+                        <div key={s.id} className="bg-[#FDF6EE] rounded-2xl border border-[#C4783A]/10 mb-2 overflow-hidden">
+                          <button onClick={() => setExpanded(isOpen ? null : s.id)} className="w-full flex items-center gap-3 p-4 text-left">
+                            <span className="text-2xl flex-shrink-0">{SERVICE_LABELS[s.service_type]?.split(" ")[0] || "📅"}</span>
+                            <div className="flex-1 min-w-0">
+                              <p className="font-bold text-sm text-[#3D2B1F]">{SERVICE_LABELS[s.service_type]?.split(" ").slice(1).join(" ") || s.service_type}</p>
+                              <p className="text-xs text-[#3D2B1F]/50 mt-0.5">{s.scheduled_date} · {hours}h{elder ? ` · ${elder.full_name}` : ""}</p>
+                              <div className="flex items-center gap-2 mt-1">
+                                {hasFamilyRating && <Stars value={s.guardian_rating || s.elder_rating} size="w-3 h-3" />}
+                                {hasCompanionRating && <span className="text-[10px] text-[#7A9E7E] font-bold bg-[#7A9E7E]/10 px-2 py-0.5 rounded-full">You rated back ✓</span>}
+                              </div>
+                            </div>
+                            <div className="text-right flex-shrink-0">
+                              <p className="font-bold text-[#7A9E7E]" style={{ fontFamily: "'Playfair Display', serif" }}>{money(earned)}</p>
+                              <p className="text-[10px] text-[#3D2B1F]/40">{money(hourlyForSession)}/hr</p>
+                            </div>
+                            {isOpen ? <ChevronUp className="w-4 h-4 text-[#3D2B1F]/30" /> : <ChevronDown className="w-4 h-4 text-[#3D2B1F]/30" />}
+                          </button>
+
+                          {isOpen && (
+                            <div className="px-4 pb-4 space-y-3 border-t border-[#C4783A]/8 pt-3">
+                              {/* Family → Companion */}
+                              <div className="bg-white rounded-xl p-3 border border-[#D4A847]/15">
+                                <div className="flex items-center gap-2 mb-1.5">
+                                  <Heart className="w-3.5 h-3.5 text-[#D4A847]" />
+                                  <p className="text-xs font-bold text-[#3D2B1F]">Family's Rating of You</p>
+                                </div>
+                                {hasFamilyRating ? (
+                                  <>
+                                    <Stars value={s.guardian_rating || s.elder_rating} />
+                                    {(s.guardian_review || s.elder_review) && (
+                                      <p className="text-xs text-[#3D2B1F]/65 mt-1.5 italic" style={{ fontFamily: "'Lora', serif" }}>"{s.guardian_review || s.elder_review}"</p>
+                                    )}
+                                  </>
+                                ) : <p className="text-xs text-[#3D2B1F]/40">Not yet rated by family</p>}
+                              </div>
+
+                              {/* Companion → Family */}
+                              <div className="bg-white rounded-xl p-3 border border-[#7A9E7E]/15">
+                                <div className="flex items-center gap-2 mb-1.5">
+                                  <MessageSquare className="w-3.5 h-3.5 text-[#7A9E7E]" />
+                                  <p className="text-xs font-bold text-[#3D2B1F]">Your Rating of the Family</p>
+                                </div>
+                                {hasCompanionRating ? (
+                                  <>
+                                    <Stars value={s.companion_rating} />
+                                    {s.companion_session_notes && (
+                                      <p className="text-xs text-[#3D2B1F]/65 mt-1.5 italic" style={{ fontFamily: "'Lora', serif" }}>"{s.companion_session_notes}"</p>
+                                    )}
+                                  </>
+                                ) : <p className="text-xs text-[#3D2B1F]/40">You haven't rated this session yet</p>}
+                              </div>
+
+                              {/* Payment detail */}
+                              <div className="flex items-center justify-between bg-white rounded-xl p-3 border border-[#C4783A]/10">
+                                <div className="flex items-center gap-2">
+                                  <DollarSign className="w-3.5 h-3.5 text-[#7A9E7E]" />
+                                  <span className="text-xs text-[#3D2B1F]/60">Payment</span>
+                                </div>
+                                <div className="text-right">
+                                  <p className="text-xs font-bold text-[#3D2B1F]">{money(earned)} <span className="text-[#3D2B1F]/40 font-normal">({money(hourlyForSession)}/hr × {hours}h)</span></p>
+                                  <p className="text-[10px] text-[#7A9E7E]">✓ 50% companion share</p>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* ── PAYMENT / PAYOUT OPTIONS ── */}
+        <div className="bg-white rounded-3xl border border-[#C4783A]/12 p-5">
+          <div className="flex items-center gap-2 mb-1">
+            <Wallet className="w-5 h-5 text-[#3B5EA6]" />
+            <h2 className="font-bold text-xl text-[#3D2B1F]" style={{ fontFamily: "'Playfair Display', serif" }}>Payment Options</h2>
+          </div>
+          <p className="text-xs text-[#3D2B1F]/55 mb-4" style={{ fontFamily: "'Lora', serif" }}>Choose how you'd like to receive your earnings. Payments arrive within 48 hours of a family paying for a completed session.</p>
+
+          {/* Payout method tabs */}
+          <div className="grid grid-cols-4 gap-2 mb-4">
+            {PAYOUT_OPTIONS.map(opt => {
+              const isActive = companion?.payout_method === opt.id && companion?.bank_linked;
+              return (
+                <button key={opt.id} onClick={() => setPayTab(opt.id)}
+                  className={`flex flex-col items-center gap-1 py-3 rounded-xl border-2 transition-all ${payTab === opt.id ? "bg-[#C4783A] text-white border-[#C4783A]" : "bg-white text-[#3D2B1F]/50 border-[#C4783A]/15"}`}>
+                  <opt.icon className="w-5 h-5" />
+                  <span className="text-[10px] font-bold">{opt.label}</span>
+                  {isActive && <CheckCircle className="w-3 h-3 text-[#7A9E7E] absolute" />}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Bank form */}
+          {payTab === "bank" && (
+            <div className="space-y-3">
+              <Input value={bankForm.bank_account_holder} onChange={e => setBankForm(f => ({ ...f, bank_account_holder: e.target.value }))} placeholder="Account Holder Name *" className="h-11" />
+              <Input value={bankForm.bank_account_number} onChange={e => setBankForm(f => ({ ...f, bank_account_number: e.target.value }))} placeholder="Account Number *" className="h-11" />
+              <div className="grid grid-cols-2 gap-3">
+                <Input value={bankForm.bank_ifsc} onChange={e => setBankForm(f => ({ ...f, bank_ifsc: e.target.value.toUpperCase() }))} placeholder="IFSC / Routing Code" className="h-11" maxLength={11} />
+                <Input value={bankForm.bank_name} onChange={e => setBankForm(f => ({ ...f, bank_name: e.target.value }))} placeholder="Bank Name" className="h-11" />
+              </div>
+            </div>
+          )}
+
+          {/* UPI form */}
+          {payTab === "upi" && (
+            <div className="space-y-3">
+              <p className="text-xs text-[#3D2B1F]/55" style={{ fontFamily: "'Lora', serif" }}>Enter your UPI ID for instant payments (India).</p>
+              <Input value={upiForm.upi_id} onChange={e => setUpiForm({ upi_id: e.target.value })} placeholder="yourname@okhdfc *" className="h-11" />
+            </div>
+          )}
+
+          {/* PayPal form */}
+          {payTab === "paypal" && (
+            <div className="space-y-3">
+              <p className="text-xs text-[#3D2B1F]/55" style={{ fontFamily: "'Lora', serif" }}>Enter your PayPal email to receive international payments.</p>
+              <Input type="email" value={paypalForm.paypal_email} onChange={e => setPaypalForm({ paypal_email: e.target.value })} placeholder="you@email.com *" className="h-11" />
+            </div>
+          )}
+
+          {/* Stripe */}
+          {payTab === "stripe" && (
+            <div className="space-y-3">
+              <div className="bg-[#3B5EA6]/8 border border-[#3B5EA6]/20 rounded-2xl p-4 flex items-center gap-3">
+                <CreditCard className="w-8 h-8 text-[#3B5EA6]" />
+                <div>
+                  <p className="font-bold text-sm text-[#3D2B1F]">Stripe Connect</p>
+                  <p className="text-xs text-[#3D2B1F]/55">Connect your Stripe account for automatic weekly payouts every Friday.</p>
+                </div>
+              </div>
+              {companion?.stripe_connected && (
+                <div className="flex items-center gap-2 bg-[#7A9E7E]/10 rounded-xl p-3">
+                  <CheckCircle className="w-4 h-4 text-[#7A9E7E]" />
+                  <p className="text-xs font-bold text-[#7A9E7E]">Stripe account connected ✓</p>
+                </div>
+              )}
+            </div>
+          )}
+
+          <Button className="w-full bg-[#C4783A] text-white rounded-xl h-12 font-bold mt-4" onClick={handleSavePayout}
+            disabled={saving || (payTab === "bank" && (!bankForm.bank_account_holder || !bankForm.bank_account_number)) || (payTab === "upi" && !upiForm.upi_id) || (payTab === "paypal" && !paypalForm.paypal_email)}>
+            {saving ? "Saving..." : saved ? "Saved ✓" : payTab === "stripe" ? "Connect Stripe" : "Save Payout Method"}
+          </Button>
+        </div>
+
+        {/* Info */}
+        <div className="bg-[#7A9E7E]/8 border border-[#7A9E7E]/20 rounded-2xl p-4">
+          <p className="text-xs text-[#3D2B1F]/65 leading-relaxed" style={{ fontFamily: "'Lora', serif" }}>
+            💚 You earn 50% of every session fee. Hourly rates vary by service type — higher-effort activities like overnight care and medical appointments pay more. Rates are shown in your preferred currency ({getStoredCurrency()}).
+          </p>
+        </div>
+      </div>
+
+      <SOSButton />
+
+      {/* Bottom Nav */}
+      <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-[#C4783A]/15 flex z-40">
+        {[
+          { icon: Home, label: "Home", href: "/companion/dashboard" },
+          { icon: Calendar, label: "Sessions", href: "/companion/sessions" },
+          { icon: DollarSign, label: "Earnings", href: "/companion/earnings" },
+          { icon: BookOpen, label: "Profile", href: companion ? `/companion/profile/${companion.id}` : "/companion/dashboard" },
+        ].map(item => (
+          <Link key={item.label} to={item.href} className={`flex-1 flex flex-col items-center py-3 gap-1 ${item.active ? "text-[#3B5EA6]" : "text-[#3D2B1F]/35"}`}>
+            <item.icon className="w-5 h-5" />
+            <span className="text-[10px] font-bold">{item.label}</span>
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+FILE 3 of 3: HOURLY RATES MODULE — src/lib/payRates.js
+============================================================
+// Hourly pay rates per service type (in USD base; converted at display time).
+// Some activities require more effort than others, so rates vary by service.
+export const HOURLY_RATES = {
+  home_visit: 15,
+  story_memoir: 18,
+  errand: 12,
+  medical_appointment: 20,
+  travel: 16,
+  video_call: 10,
+  skill_sharing: 14,
+  overnight_care: 25,
+};
+
+export const SERVICE_LABELS = {
+  home_visit: "🏡 Home Visit",
+  story_memoir: "📖 Story Session",
+  errand: "🛒 Errand",
+  medical_appointment: "🏥 Medical",
+  travel: "✈️ Travel",
+  video_call: "📱 Video Call",
+  skill_sharing: "🎨 Skill Share",
+  overnight_care: "🌙 Overnight",
+};
+
+export const EFFORT_LABELS = {
+  home_visit: "Light",
+  story_memoir: "Medium",
+  errand: "Light",
+  medical_appointment: "High",
+  travel: "Medium",
+  video_call: "Light",
+  skill_sharing: "Medium",
+  overnight_care: "Very High",
+};
+
+const CURRENCY_SYMBOLS = {
+  USD: "$", INR: "₹", GBP: "£", EUR: "€", AUD: "A$",
+  CAD: "C$", SGD: "S$", AED: "د.إ", JPY: "¥",
+};
+
+// Rough conversion rates from USD to each currency (display only).
+const CONVERSION = {
+  USD: 1, INR: 83, GBP: 0.79, EUR: 0.92, AUD: 1.52,
+  CAD: 1.36, SGD: 1.35, AED: 3.67, JPY: 157,
+};
+
+export function getStoredCurrency() {
+  return localStorage.getItem("sathio_currency") || "USD";
+}
+
+export function currencySymbol() {
+  return CURRENCY_SYMBOLS[getStoredCurrency()] || "$";
+}
+
+export function convert(amountUSD) {
+  const cur = getStoredCurrency();
+  return amountUSD * (CONVERSION[cur] || 1);
+}
+
+export function money(amountUSD) {
+  const cur = getStoredCurrency();
+  const val = convert(amountUSD);
+  const sym = currencySymbol();
+  if (cur === "JPY" || cur === "INR") return `${sym}${val.toFixed(0)}`;
+  return `${sym}${val.toFixed(0)}`;
+}
